@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Car Park Vacancy Directory</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --surface: #1a2332;
+      --border: #2d3a4d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --ok: #3fb950;
+      --warn: #d29922;
+      --err: #f85149;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'SF Mono', 'Consolas', 'JetBrains Mono', monospace;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 1rem;
+      min-height: 100vh;
+    }
+    h1 {
+      font-size: 1.25rem;
+      font-weight: 600;
+      margin: 0 0 1rem;
+      color: var(--accent);
+    }
+    .toolbar {
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-bottom: 1rem;
+    }
+    input[type="search"] {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0.5rem 0.75rem;
+      border-radius: 6px;
+      font-family: inherit;
+      min-width: 200px;
+    }
+    input[type="search"]::placeholder { color: var(--muted); }
+    input[type="search"]:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    .stats {
+      color: var(--muted);
+      font-size: 0.875rem;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8125rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.5rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      color: var(--muted);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    tr:hover { background: rgba(88, 166, 255, 0.06); }
+    .park-id { color: var(--accent); font-weight: 500; }
+    .vacancy {
+      font-weight: 600;
+    }
+    .vacancy.ok { color: var(--ok); }
+    .vacancy.warn { color: var(--warn); }
+    .vacancy.err { color: var(--err); }
+    .vacancy.na { color: var(--muted); }
+    .loading, .error {
+      padding: 2rem;
+      text-align: center;
+      color: var(--muted);
+    }
+    .error { color: var(--err); }
+    .vehicle-types { font-size: 0.75rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <h1>Car Park Vacancy Directory</h1>
+  <div class="toolbar">
+    <input type="search" id="search" placeholder="Search by park ID..." />
+    <span class="stats" id="stats">—</span>
+  </div>
+  <div id="root">
+    <div class="loading">Loading vacancy_all.json…</div>
+  </div>
+
+  <script>
+    (function () {
+      const searchEl = document.getElementById('search');
+      const statsEl = document.getElementById('stats');
+      const rootEl = document.getElementById('root');
+
+      function renderTable(data) {
+        const parks = data.car_park || data;
+        if (!Array.isArray(parks) || !parks.length) {
+          rootEl.innerHTML = '<div class="error">No car park data found.</div>';
+          return;
+        }
+
+        const q = (searchEl?.value || '').trim().toLowerCase();
+        const filtered = q
+          ? parks.filter(function (p) {
+              return (p.park_id || '').toLowerCase().includes(q);
+            })
+          : parks;
+
+        statsEl.textContent = filtered.length + ' of ' + parks.length + ' car parks';
+
+        function vacancyClass(v) {
+          if (v == null || v < 0) return 'na';
+          if (v === 0) return 'err';
+          if (v < 10) return 'warn';
+          return 'ok';
+        }
+
+        function formatVacancy(v) {
+          if (v == null || v < 0) return '—';
+          return String(v);
+        }
+
+        let html = '<div class="table-wrap"><table><thead><tr>';
+        html += '<th>Park ID</th><th>Vehicle type</th><th>Category</th><th>Vacancy type</th><th>Vacancy</th><th>Last update</th>';
+        html += '</tr></thead><tbody>';
+
+        filtered.forEach(function (p) {
+          const vtypes = p.vehicle_type || [];
+          let first = true;
+          vtypes.forEach(function (vt) {
+            const cats = vt.service_category || [];
+            cats.forEach(function (sc) {
+              const vac = sc.vacancy;
+              html += '<tr>';
+              if (first) {
+                html += '<td class="park-id" rowspan="' + countCells(p) + '">' + escapeHtml(p.park_id || '') + '</td>';
+                first = false;
+              }
+              html += '<td class="vehicle-types">' + escapeHtml(vt.type || '') + '</td>';
+              html += '<td>' + escapeHtml(sc.category || '') + '</td>';
+              html += '<td>' + escapeHtml(sc.vacancy_type || '') + '</td>';
+              html += '<td class="vacancy ' + vacancyClass(vac) + '">' + formatVacancy(vac) + '</td>';
+              html += '<td>' + escapeHtml(sc.lastupdate || '') + '</td>';
+              html += '</tr>';
+            });
+          });
+        });
+
+        function countCells(p) {
+          let n = 0;
+          (p.vehicle_type || []).forEach(function (vt) {
+            n += (vt.service_category || []).length;
+          });
+          return n || 1;
+        }
+
+        html += '</tbody></table></div>';
+        rootEl.innerHTML = html;
+      }
+
+      function escapeHtml(s) {
+        if (s == null) return '';
+        const div = document.createElement('div');
+        div.textContent = s;
+        return div.innerHTML;
+      }
+
+      function showError(msg) {
+        rootEl.innerHTML = '<div class="error">' + escapeHtml(msg) + '</div>';
+        statsEl.textContent = '—';
+      }
+
+      searchEl.addEventListener('input', function () {
+        if (window.__vacancyData) renderTable(window.__vacancyData);
+      });
+
+      fetch('vacancy_all.json')
+        .then(function (r) {
+          if (!r.ok) throw new Error('Failed to load vacancy_all.json: ' + r.status);
+          return r.json();
+        })
+        .then(function (data) {
+          window.__vacancyData = data;
+          renderTable(data);
+        })
+        .catch(function (e) {
+          showError(e.message || 'Error loading data.');
+        });
+    })();
+  </script>
+</body>
+</html>
